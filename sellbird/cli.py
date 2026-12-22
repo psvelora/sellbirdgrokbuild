@@ -536,8 +536,18 @@ def cmd_grok(args):
     if args.grok_action == "init":
         from sellbird.config import write_grok_brain_to_local
         from sellbird.grok import DEFAULT_MODEL, GrokClient
+        from sellbird.paths import PROJECT_ROOT
 
         model = (getattr(args, "model", None) or "").strip()
+        company = (getattr(args, "company", None) or "").strip()
+        product = (getattr(args, "product", None) or "").strip()
+        train_url = (getattr(args, "train", None) or "").strip()
+
+        env_path = PROJECT_ROOT / ".env"
+        env_example = PROJECT_ROOT / ".env.example"
+        if not env_path.exists() and env_example.is_file():
+            env_path.write_text(env_example.read_text(encoding="utf-8"), encoding="utf-8")
+            print(f"  Created {env_path} from .env.example (add real keys when you are ready).")
 
         async def _detect():
             nonlocal model
@@ -553,11 +563,34 @@ def cmd_grok(args):
             return DEFAULT_MODEL
 
         model = asyncio.run(_detect())
-        path = write_grok_brain_to_local(model=model)
+        path = write_grok_brain_to_local(
+            model=model, company=company, product_name=product,
+        )
         print(f"\n  ✓ Wrote Grok brain settings to {path}")
         print(f"    brain.provider: grok")
         print(f"    brain.model: {model}")
-        print("    (merged with sellbird.yaml — you do not need to paste YAML by hand.)\n")
+        if company:
+            print(f"    persona.company: {company}")
+        if product:
+            print(f"    product.name: {product}")
+        print("    (merged with sellbird.yaml — no manual YAML paste.)\n")
+
+        if train_url:
+            print(f"  Training on {train_url} (uses your Grok brain)...\n")
+            from types import SimpleNamespace
+            cmd_train(SimpleNamespace(
+                url=train_url,
+                max_pages=10,
+                provider=None,
+                model=None,
+                reasoning_effort=None,
+                confirm_signals=False,
+            ))
+        elif not company:
+            print("  Next: teach Sellbird your offer (pick one):")
+            print("    sellbird grok init --company 'Acme' --product 'Acme CRM'")
+            print("    sellbird train https://your-company.com")
+            print("    sellbird setup   # full interactive wizard\n")
         return
 
     if args.grok_action == "test":
@@ -1486,6 +1519,9 @@ def main():
     sub.add_argument("grok_action", choices=["login", "init", "test"],
                      help="login: OAuth sign-in; init: write brain config; test: verify session")
     sub.add_argument("--model", default="", help="For init: force this model ID")
+    sub.add_argument("--company", default="", help="For init: your company name (skips placeholder)")
+    sub.add_argument("--product", default="", help="For init: your product name")
+    sub.add_argument("--train", default="", help="For init: train on this website URL after config")
     sub.add_argument("--no-browser", action="store_true",
                      help="Do not open a browser during login (device URL only)")
     sub.set_defaults(func=cmd_grok)

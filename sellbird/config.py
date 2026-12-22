@@ -1027,7 +1027,12 @@ def _read_config_mapping(config_path: str) -> dict:
     return data
 
 
-def write_grok_brain_to_local(*, model: str = "") -> Path:
+def write_grok_brain_to_local(
+    *,
+    model: str = "",
+    company: str = "",
+    product_name: str = "",
+) -> Path:
     """Ensure ``sellbird.local.yaml`` sets ``brain.provider: grok`` (merged with template)."""
     from sellbird.grok import DEFAULT_MODEL
 
@@ -1051,6 +1056,21 @@ def write_grok_brain_to_local(*, model: str = "") -> Path:
     chosen = (model or brain.get("model") or DEFAULT_MODEL).strip()
     brain["model"] = chosen
     data["brain"] = brain
+
+    if company.strip():
+        persona = data.get("persona") if isinstance(data.get("persona"), dict) else {}
+        persona = dict(persona)
+        persona["company"] = company.strip()
+        if persona.get("name") in ("", "Alex", "Your Company"):
+            persona["name"] = company.strip()
+        data["persona"] = persona
+    if product_name.strip():
+        product = data.get("product") if isinstance(data.get("product"), dict) else {}
+        product = dict(product)
+        product["name"] = product_name.strip()
+        if product.get("description") in ("", "Describe what your product does and who it's for"):
+            product["description"] = f"{product_name.strip()} — configured via sellbird grok init."
+        data["product"] = product
 
     local.parent.mkdir(parents=True, exist_ok=True)
     text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)

@@ -557,9 +557,8 @@ def _needs_setup() -> bool:
         return True
 
     try:
-        import yaml
-        from sellbird.textio import read_user_text
-        config = yaml.safe_load(read_user_text(config_file))
+        from sellbird.config import _read_config_mapping
+        config = _read_config_mapping(config_file)
         if not isinstance(config, dict):
             return True
         company = (config.get("persona") or {}).get("company", "")
