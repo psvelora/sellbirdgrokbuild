@@ -188,7 +188,7 @@ def _ask_brain_config() -> BrainConfig:
     _print_sellbird("I think with an AI subscription you already pay for:")
     print("    claude — your Claude plan, via Claude Code (default)")
     print("    codex  — your ChatGPT plan, via the Codex CLI")
-    print("    grok   — xAI API (XAI_API_KEY in .env)")
+    print("    grok   — Grok subscription (SuperGrok / Grok Build; grok login)")
     while True:
         provider = _ask("Which one? (claude/codex/grok)", default="claude").lower()
         if provider == "codex":

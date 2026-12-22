@@ -708,8 +708,9 @@ class BrainConfig(BaseModel):
     """Which subscription Sellbird thinks with.
 
     ``claude`` (default) runs Claude Code headless on your Claude plan.
-    ``codex`` runs Codex on your ChatGPT plan. ``grok`` runs the xAI API
-    (``XAI_API_KEY`` in environment). There is never an automatic fallback between
+    ``codex`` runs Codex on your ChatGPT plan. ``grok`` runs on your Grok
+    subscription (``grok login`` / ``sellbird grok login``, not an API key).
+    There is never an automatic fallback between
     providers, and an explicit ``model`` only affects Sellbird — your own
     Claude Code / Codex settings are never read or changed.
     """
@@ -939,7 +940,6 @@ class EnvConfig(BaseModel):
     tinyfish_api_key: str = ""
     reoon_api_key: str = ""
     zerobounce_api_key: str = ""
-    xai_api_key: str = ""
     # Native mail providers (channels.email.provider: gmail | smtp)
     gmail_client_id: str = ""
     gmail_client_secret: str = ""
@@ -1086,7 +1086,6 @@ def load_env() -> EnvConfig:
         tinyfish_api_key=os.getenv("TINYFISH_API_KEY", "").strip(),
         reoon_api_key=os.getenv("REOON_API_KEY", "").strip(),
         zerobounce_api_key=os.getenv("ZEROBOUNCE_API_KEY", "").strip(),
-        xai_api_key=os.getenv("XAI_API_KEY", "").strip(),
         gmail_client_id=os.getenv("GMAIL_CLIENT_ID", "").strip(),
         gmail_client_secret=os.getenv("GMAIL_CLIENT_SECRET", "").strip(),
         smtp_host=os.getenv("SMTP_HOST", "").strip(),

@@ -180,7 +180,7 @@ compliance:
 # brain:
 #   provider: grok
 #   model: grok-4-1-fast-non-reasoning
-# Set XAI_API_KEY in .env (https://console.x.ai).
+# Sign in: grok login --device-auth or sellbird grok login (uses ~/.grok/auth.json).
 
 # Tell another tool about every reply, new lead, booking and stage change.
 # Each request is signed with the secret in .env. See docs/events.md.

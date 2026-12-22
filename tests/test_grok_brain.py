@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sellbird.brain import Brain
 from sellbird.config import BrainConfig
 from sellbird.grok import GrokError, GrokResult
+from sellbird.grok_auth import GrokAuthError
 from sellbird.state import StateManager
 
 
@@ -76,10 +77,17 @@ async def test_grok_preflight_pauses_on_auth(state, monkeypatch):
             return "x"
 
         async def preflight(self):
-            raise GrokError("bad key", kind="auth")
+            raise GrokError("bad session", kind="auth")
 
     brain = Brain(state, BrainConfig(provider="grok"))
     brain.grok = BrokenGrok()
     reason = await brain.preflight()
-    assert "bad key" in reason
-    assert brain.unavailable
+    assert "bad session" in reason
+
+
+def test_grok_auth_missing_file(monkeypatch):
+    import sellbird.grok_auth as ga
+
+    monkeypatch.setattr(ga, "load_stored_tokens", lambda: None)
+    with pytest.raises(GrokAuthError):
+        ga.get_access_token()

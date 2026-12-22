@@ -386,7 +386,7 @@ def cmd_usage(args):
             print("  Quota gauge unavailable (check 'codex login', the Codex CLI "
                   "version, and network).")
         elif provider == "grok":
-            print("  Quota gauge unavailable (API keys use Sellbird's call counter).")
+            print("  Quota gauge unavailable (Grok subscription pool; Sellbird counts calls).")
         elif provider == "claude":
             print("  Quota gauge unavailable (run 'claude login' or check network).")
 
@@ -516,6 +516,37 @@ def cmd_gmail(args):
             ok, detail = await provider.test_connection()
             print(f"\n  {'✓' if ok else '✗'} {detail}\n")
             sys.exit(0 if ok else 1)
+        asyncio.run(_test())
+
+
+def cmd_grok(args):
+    """Grok subscription login / readiness (SuperGrok / Grok Build)."""
+    from sellbird.grok import GrokClient
+    from sellbird.grok_auth import GrokAuthError, device_login
+    from sellbird.config import BrainConfig, load_brain_config
+
+    if args.grok_action == "login":
+        try:
+            device_login(open_browser=not getattr(args, "no_browser", False))
+        except GrokAuthError as e:
+            print(f"\n  ✗ {e}\n")
+            raise SystemExit(1) from e
+        return
+
+    if args.grok_action == "test":
+        async def _test():
+            try:
+                brain_config = load_brain_config()
+            except Exception:
+                brain_config = BrainConfig(provider="grok")
+            client = GrokClient(model=brain_config.model)
+            try:
+                await client.preflight()
+            except Exception as e:
+                print(f"\n  ✗ Grok subscription not ready: {e}\n")
+                raise SystemExit(1) from e
+            print("\n  ✓ Grok subscription session is valid (models checked; no prompt sent).\n")
+
         asyncio.run(_test())
 
 
@@ -1423,6 +1454,13 @@ def main():
     sub.add_argument("gmail_action", choices=["auth", "test"],
                      help="auth: one-time OAuth; test: verify connection")
     sub.set_defaults(func=cmd_gmail)
+
+    sub = subparsers.add_parser("grok", help="Grok subscription login (SuperGrok / Grok Build)")
+    sub.add_argument("grok_action", choices=["login", "test"],
+                     help="login: OAuth device sign-in; test: verify subscription session")
+    sub.add_argument("--no-browser", action="store_true",
+                     help="Do not open a browser during login (device URL only)")
+    sub.set_defaults(func=cmd_grok)
 
     # sellbird microsoft auth|test
     sub = subparsers.add_parser("microsoft", help="Microsoft 365 provider setup")

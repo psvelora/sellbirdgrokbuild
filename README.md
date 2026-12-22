@@ -9,7 +9,7 @@
 
 <p align="center"><strong>The open-source outreach platform that lives inside your agent, on your Claude, ChatGPT, or Grok (xAI) plan.</strong></p>
 
-<p align="center"><em>This fork adds <code>brain.provider: grok</code> — see <a href="docs/grok-brain.md">docs/grok-brain.md</a>.</em></p>
+<p align="center"><em>This fork adds <code>brain.provider: grok</code> on your <strong>Grok subscription</strong> (not API keys) — <a href="docs/grok-brain.md">docs/grok-brain.md</a>.</em></p>
 
 <p align="center">
 Sellbird finds companies that need what you sell, finds the person who decides, checks their email address, writes each one a personal cold email, sends it and handles the replies.
