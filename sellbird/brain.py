@@ -1,10 +1,10 @@
 """Brain — Sellbird's thinking engine.
 
 Runs on the operator's Claude subscription (Claude Code headless, the
-default) or, when ``brain.provider: codex`` is configured, their ChatGPT
-subscription through an isolated Codex runtime (see sellbird/codex.py). The
-provider is fixed per Brain; a failing provider never falls back to the
-other one.
+default), their ChatGPT plan via an isolated Codex runtime when
+``brain.provider: codex`` (see sellbird/codex.py), or xAI's API when
+``brain.provider: grok`` (see sellbird/grok.py). The provider is fixed per
+Brain; a failing provider never falls back to another.
 """
 
 import asyncio
@@ -40,7 +40,7 @@ _NON_RETRYABLE_PATTERNS = (
 )
 
 
-PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex"}
+PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex", "grok": "Grok"}
 
 # Settings key holding the brain's last health transition, for `sellbird
 # status` and the dashboard: {"provider", "status": "ok"|"paused", "reason",
@@ -51,6 +51,7 @@ BRAIN_STATUS_KEY = "brain_status"
 # CLI version, model choice, an unsafe Codex config layer). After one, the
 # Brain stops starting runtimes until something changes.
 _PERSISTENT_CODEX_KINDS = {"setup", "auth", "isolation"}
+_PERSISTENT_GROK_KINDS = {"setup", "auth"}
 # Re-check a paused provider at least this often even if nothing changed
 # on disk (e.g. a managed config layer was fixed).
 PROVIDER_RECHECK_SECONDS = 1800
@@ -113,6 +114,7 @@ class Brain:
         self.provider = self.config.provider
         self.model = self.config.model
         self.codex = None
+        self.grok = None
         # Whether the last think_json got no reply at all (an outage, logout,
         # rate limit or timeout), as opposed to a reply that wasn't valid
         # JSON. Callers that count model failures must not count outages.
@@ -130,6 +132,10 @@ class Brain:
                 model=self.model, reasoning_effort=self.config.reasoning_effort
             )
             self.quota = CodexQuotaClient(self.codex)
+        elif self.provider == "grok":
+            from sellbird.grok import GrokClient, GrokQuotaClient
+            self.grok = GrokClient(model=self.model)
+            self.quota = GrokQuotaClient()
         else:
             # Lazy import avoids a cycle (quota -> usage -> state).
             from sellbird.integrations.quota import QuotaClient
@@ -166,6 +172,8 @@ class Brain:
         PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
         runtimes every heartbeat.
         """
+        if self.provider == "grok":
+            return await self._grok_preflight()
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
@@ -207,6 +215,34 @@ class Brain:
                 await self._mark_available()
         return ""
 
+    async def _grok_preflight(self) -> str:
+        from sellbird.grok import GrokError
+
+        await self._expire_usage_pause()
+        if self.unavailable:
+            unchanged = self.grok.fingerprint() == self._unavailable_fingerprint
+            recent = time.monotonic() - self._unavailable_at < PROVIDER_RECHECK_SECONDS
+            if unchanged and recent:
+                return self.unavailable
+        try:
+            await self.grok.preflight()
+        except GrokError as e:
+            if e.kind in _PERSISTENT_GROK_KINDS:
+                await self._mark_unavailable(e)
+                return self.unavailable
+            return str(e)
+        except Exception as e:
+            return f"Grok preflight failed unexpectedly ({type(e).__name__})."
+        if self.unavailable:
+            await self._mark_available()
+        elif not self._status_synced:
+            logger.info(
+                f"Grok ready: API key and model {self.model or 'default'} checked "
+                "(no prompt sent)."
+            )
+            self._status_synced = True
+        return ""
+
     async def _claude_preflight(self) -> str:
         """Claude: the installed CLI must support every isolation flag
         (claude_runtime.check_cli). Runs ``claude --help`` only: no login
@@ -225,6 +261,8 @@ class Brain:
     def _fingerprint(self):
         if self.provider == "codex":
             return self.codex.fingerprint()
+        if self.provider == "grok":
+            return self.grok.fingerprint()
         from sellbird.claude_runtime import fingerprint
         return fingerprint()
 
@@ -298,6 +336,11 @@ class Brain:
             return await self._think_codex(
                 prompt, session_id=session_id, timeout=timeout,
                 max_retries=max_retries, agent=agent, task=task,
+            )
+        if self.provider == "grok":
+            return await self._think_grok(
+                prompt, timeout=timeout, max_retries=max_retries,
+                agent=agent, task=task, label=session_id or "",
             )
 
         from sellbird import claude_runtime
@@ -513,6 +556,83 @@ class Brain:
             f"Last error: {last_error[:200]}"
         )
         return ""
+
+    async def _think_grok(
+        self,
+        prompt: str,
+        timeout: float,
+        max_retries: int,
+        agent: str,
+        task: str,
+        label: str,
+    ) -> str:
+        from sellbird.grok import GrokError
+
+        paused = self.paused_reason
+        if paused:
+            logger.debug(f"Grok call skipped: {paused}")
+            return ""
+        logger.debug(f"Brain call via Grok (label={label})")
+        last_error = ""
+        for attempt in range(max_retries + 1):
+            if attempt > 0:
+                delay = RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                logger.info(
+                    f"Retrying Grok call in {delay:.0f}s "
+                    f"(attempt {attempt + 1}/{max_retries + 1})..."
+                )
+                await asyncio.sleep(delay)
+            try:
+                result = await self.grok.run(
+                    prompt, timeout=timeout, skip_if=lambda: self.paused_reason)
+            except GrokError as e:
+                if e.kind == "paused":
+                    logger.debug(f"Grok call skipped: {e}")
+                    return ""
+                last_error = str(e)
+                if e.retryable:
+                    logger.warning(f"Grok call failed: {e}")
+                    continue
+                logger.error(f"Grok call failed: {e}")
+                if e.kind in _PERSISTENT_GROK_KINDS:
+                    await self._mark_unavailable(e)
+                elif e.kind == "usage_limit":
+                    await self._start_usage_pause()
+                return ""
+            except Exception as e:
+                logger.error(f"Grok call failed unexpectedly ({type(e).__name__}).")
+                return ""
+
+            try:
+                await self.state.increment_usage(provider="grok")
+            except Exception as e:
+                logger.warning(f"Failed to record usage counter: {e}")
+            try:
+                await self._record_grok_usage(result, agent=agent, task=task, label=label)
+            except Exception as e:
+                logger.warning(f"Failed to record usage event: {e}")
+            return result.text
+
+        logger.error(
+            f"Grok call failed after {max_retries + 1} attempts. "
+            f"Last error: {last_error[:200]}"
+        )
+        return ""
+
+    async def _record_grok_usage(self, result, agent: str, task: str, label: str):
+        if not agent and label.startswith("sellbird-"):
+            agent = label[len("sellbird-"):].split("-")[0]
+        await self.state.record_usage_event(
+            agent=agent,
+            task=task or label,
+            session_id=result.request_id,
+            model=result.model,
+            duration_ms=result.duration_ms,
+            num_turns=1,
+            source="xai_chat_completions",
+            provider="grok",
+            **result.usage,
+        )
 
     async def _record_codex_usage(self, result, agent: str, task: str, label: str):
         """One usage row per Codex call. ChatGPT plans aren't billed per

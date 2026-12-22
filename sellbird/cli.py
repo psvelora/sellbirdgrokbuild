@@ -319,11 +319,16 @@ def cmd_status(args):
                 elif brain.provider == "codex":
                     print(f"  Brain:                {label} ready (CLI, isolation, login, "
                           "model and account checked; no prompt sent)")
+                elif brain.provider == "grok":
+                    print(f"  Brain:                {label} ready (API key and model checked; "
+                          "no prompt sent)")
                 else:
                     print(f"  Brain:                {label} CLI isolation flags present "
                           "(login not checked: Claude is checked by its first call)")
         elif brain_status.get("status") == "paused":
-            label = {"claude": "Claude", "codex": "Codex"}.get(brain_status.get("provider"), "Brain")
+            label = {"claude": "Claude", "codex": "Codex", "grok": "Grok"}.get(
+                brain_status.get("provider"), "Brain"
+            )
             print(f"  Brain:                {label} PAUSED since {brain_status.get('since', '?')}")
             print(f"                        {brain_status.get('reason', '')}")
         print()
@@ -359,13 +364,16 @@ def cmd_usage(args):
                 from sellbird.codex import CodexClient, CodexQuotaClient
                 windows = await CodexQuotaClient(
                     CodexClient(model=brain_config.model)).get_utilization()
+            elif provider == "grok":
+                from sellbird.grok import GrokQuotaClient
+                windows = await GrokQuotaClient().get_utilization()
             elif provider == "claude":
                 from sellbird.integrations.quota import QuotaClient
                 windows = await QuotaClient().get_utilization()
         except Exception:
             pass
 
-        label = {"claude": "Claude", "codex": "Codex"}.get(provider, "Brain")
+        label = {"claude": "Claude", "codex": "Codex", "grok": "Grok"}.get(provider, "Brain")
         print(f"\n  {label} Usage")
         print("  " + "=" * 52)
         if windows:
@@ -377,6 +385,8 @@ def cmd_usage(args):
         elif provider == "codex":
             print("  Quota gauge unavailable (check 'codex login', the Codex CLI "
                   "version, and network).")
+        elif provider == "grok":
+            print("  Quota gauge unavailable (API keys use Sellbird's call counter).")
         elif provider == "claude":
             print("  Quota gauge unavailable (run 'claude login' or check network).")
 

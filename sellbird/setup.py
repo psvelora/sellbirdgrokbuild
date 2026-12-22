@@ -188,8 +188,9 @@ def _ask_brain_config() -> BrainConfig:
     _print_sellbird("I think with an AI subscription you already pay for:")
     print("    claude — your Claude plan, via Claude Code (default)")
     print("    codex  — your ChatGPT plan, via the Codex CLI")
+    print("    grok   — xAI API (XAI_API_KEY in .env)")
     while True:
-        provider = _ask("Which one? (claude/codex)", default="claude").lower()
+        provider = _ask("Which one? (claude/codex/grok)", default="claude").lower()
         if provider == "codex":
             from sellbird.codex import CodexError, require_supported_platform
             try:
@@ -197,16 +198,23 @@ def _ask_brain_config() -> BrainConfig:
             except CodexError as e:
                 print(f"    ({e})")
                 continue
-        if provider in ("claude", "codex"):
+        if provider in ("claude", "codex", "grok"):
             break
-        print("    (type claude or codex)")
+        print("    (type claude, codex, or grok)")
     if provider == "codex":
         from sellbird.codex import SUGGESTED_MODEL
         print(f"    {SUGGESTED_MODEL} is the Codex model Sellbird has verified as text-only")
         print("    (no code-execution tools). Press Enter to use it, or type another.")
+    elif provider == "grok":
+        from sellbird.grok import DEFAULT_MODEL
+        print(f"    {DEFAULT_MODEL} is the default Grok model. Press Enter to use it, or type another.")
     while True:
         if provider == "codex":
+            from sellbird.codex import SUGGESTED_MODEL
             model = _ask("Model", default=SUGGESTED_MODEL, required=False)
+        elif provider == "grok":
+            from sellbird.grok import DEFAULT_MODEL
+            model = _ask("Model", default=DEFAULT_MODEL, required=False)
         else:
             model = _ask("Model (leave blank for the default)", required=False)
         try:
