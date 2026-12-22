@@ -987,6 +987,77 @@ def current_config() -> "SellbirdConfig | None":
     return _CURRENT_CONFIG.get()
 
 
+def _deep_merge_dict(base: dict, overlay: dict) -> dict:
+    """Merge ``overlay`` onto a copy of ``base`` (nested dicts merged recursively)."""
+    out = dict(base)
+    for key, value in overlay.items():
+        if (
+            key in out
+            and isinstance(out[key], dict)
+            and isinstance(value, dict)
+        ):
+            out[key] = _deep_merge_dict(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _read_config_mapping(config_path: str) -> dict:
+    """Load one YAML config file; merge ``sellbird.yaml`` under ``sellbird.local.yaml``."""
+    try:
+        raw = yaml.safe_load(read_user_text(config_path))
+    except FileNotFoundError:
+        raise
+    except yaml.YAMLError as e:
+        raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
+    except OSError as e:
+        raise ConfigError(f"Could not read {config_path}: {e}")
+
+    data = raw if isinstance(raw, dict) else {}
+    path = Path(config_path)
+    if path.name == "sellbird.local.yaml":
+        template = path.parent / "sellbird.yaml"
+        if template.exists():
+            try:
+                base_raw = yaml.safe_load(read_user_text(str(template)))
+            except (yaml.YAMLError, OSError):
+                base_raw = None
+            if isinstance(base_raw, dict):
+                data = _deep_merge_dict(base_raw, data)
+    return data
+
+
+def write_grok_brain_to_local(*, model: str = "") -> Path:
+    """Ensure ``sellbird.local.yaml`` sets ``brain.provider: grok`` (merged with template)."""
+    from sellbird.grok import DEFAULT_MODEL
+
+    local = Path.cwd() / "sellbird.local.yaml"
+    if not local.exists():
+        local = PROJECT_ROOT / "sellbird.local.yaml"
+    template = local.parent / "sellbird.yaml"
+    if local.exists():
+        data = _read_config_mapping(str(local))
+    elif template.exists():
+        raw = yaml.safe_load(read_user_text(str(template)))
+        data = raw if isinstance(raw, dict) else {}
+    else:
+        raise ConfigFileNotFoundError(
+            "No sellbird.yaml found. Clone the repo or run 'sellbird setup'."
+        )
+
+    brain = data.get("brain") if isinstance(data.get("brain"), dict) else {}
+    brain = dict(brain)
+    brain["provider"] = "grok"
+    chosen = (model or brain.get("model") or DEFAULT_MODEL).strip()
+    brain["model"] = chosen
+    data["brain"] = brain
+
+    local.parent.mkdir(parents=True, exist_ok=True)
+    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    local.write_text(text, encoding="utf-8")
+    return local
+
+
 def load_config(config_path: str | None = None) -> SellbirdConfig:
     """Load Sellbird configuration from YAML file.
 
@@ -1004,18 +1075,14 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
         config_path = _find_config_file()
 
     try:
-        data = yaml.safe_load(read_user_text(config_path))
+        data = _read_config_mapping(config_path)
     except FileNotFoundError:
         raise ConfigFileNotFoundError(
             f"Config file not found: {config_path}. "
             "Create one from sellbird.yaml.example or run 'sellbird setup'."
         )
-    except yaml.YAMLError as e:
-        raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
-    except OSError as e:
-        raise ConfigError(f"Could not read {config_path}: {e}")
 
-    if data is None:
+    if not data:
         raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Sellbird.")
     if not isinstance(data, dict):
         raise ConfigError(
@@ -1052,7 +1119,7 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         except ConfigFileNotFoundError:
             return BrainConfig()
     try:
-        data = yaml.safe_load(read_user_text(config_path))
+        data = _read_config_mapping(config_path)
     except FileNotFoundError:
         return BrainConfig()
     except (yaml.YAMLError, OSError) as e:

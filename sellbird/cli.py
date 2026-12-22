@@ -533,6 +533,33 @@ def cmd_grok(args):
             raise SystemExit(1) from e
         return
 
+    if args.grok_action == "init":
+        from sellbird.config import write_grok_brain_to_local
+        from sellbird.grok import DEFAULT_MODEL, GrokClient
+
+        model = (getattr(args, "model", None) or "").strip()
+
+        async def _detect():
+            nonlocal model
+            if model:
+                return model
+            for candidate in (DEFAULT_MODEL, "grok-4.1-fast-non-reasoning", ""):
+                client = GrokClient(model=candidate)
+                try:
+                    await client.preflight()
+                    return client.model
+                except Exception:
+                    continue
+            return DEFAULT_MODEL
+
+        model = asyncio.run(_detect())
+        path = write_grok_brain_to_local(model=model)
+        print(f"\n  ✓ Wrote Grok brain settings to {path}")
+        print(f"    brain.provider: grok")
+        print(f"    brain.model: {model}")
+        print("    (merged with sellbird.yaml — you do not need to paste YAML by hand.)\n")
+        return
+
     if args.grok_action == "test":
         async def _test():
             try:
@@ -1456,8 +1483,9 @@ def main():
     sub.set_defaults(func=cmd_gmail)
 
     sub = subparsers.add_parser("grok", help="Grok subscription login (SuperGrok / Grok Build)")
-    sub.add_argument("grok_action", choices=["login", "test"],
-                     help="login: OAuth device sign-in; test: verify subscription session")
+    sub.add_argument("grok_action", choices=["login", "init", "test"],
+                     help="login: OAuth sign-in; init: write brain config; test: verify session")
+    sub.add_argument("--model", default="", help="For init: force this model ID")
     sub.add_argument("--no-browser", action="store_true",
                      help="Do not open a browser during login (device URL only)")
     sub.set_defaults(func=cmd_grok)

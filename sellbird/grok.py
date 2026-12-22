@@ -25,7 +25,7 @@ logger = logging.getLogger("sellbird.grok")
 SUBSCRIPTION_API_BASE = "https://cli-chat-proxy.grok.com/v1"
 CHAT_URL = f"{SUBSCRIPTION_API_BASE}/chat/completions"
 MODELS_URL = f"{SUBSCRIPTION_API_BASE}/models"
-DEFAULT_MODEL = "grok-4-1-fast-non-reasoning"
+DEFAULT_MODEL = "grok-4.7"
 # CLI proxy gates on a recent Grok CLI client identity (see shunt m6-xai-provider).
 GROK_CLIENT_VERSION = "1.0.46"
 REQUEST_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)

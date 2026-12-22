@@ -179,7 +179,7 @@ compliance:
 # Which AI subscription Sellbird thinks with (Claude default). Grok build fork:
 # brain:
 #   provider: grok
-#   model: grok-4-1-fast-non-reasoning
+#   model: grok-4.7
 # Sign in: grok login --device-auth or sellbird grok login (uses ~/.grok/auth.json).
 
 # Tell another tool about every reply, new lead, booking and stage change.
